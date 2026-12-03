@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.38 (2026-12-03)
+
+### New Features
+
+* **route-handler:**  validation support and body parsing feature ([bd30ff94](https://github.com/badbatch/next-box/commit/bd30ff94c2b4f2fb4195cec75d3bfb33dbca3266))
+
+### Bug Fixes
+
+* **route-handler:**  formatting ([eb96b615](https://github.com/badbatch/next-box/commit/eb96b61521eae503e07fe0a6e861114a98d5d0e5))
+
 ## 0.2.37 (2026-11-27)
 
 ### New Features
