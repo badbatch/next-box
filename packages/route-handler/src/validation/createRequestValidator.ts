@@ -1,4 +1,4 @@
-import { type NextRequest } from 'next/server.ts';
+import { type NextRequest } from 'next/server.js';
 import { type ValidationError } from '#errors/ValidationError.ts';
 import { type RouteContext, type Validation } from '#types.ts';
 import { BodyValidator } from '#validation/BodyValidator.ts';
@@ -7,35 +7,38 @@ import { ParamsValidator } from '#validation/ParamsValidator.ts';
 import { SearchParamsValidator } from '#validation/SearchParamsValidator.ts';
 import { type Validator } from '#validation/Validator.ts';
 
-type ValidatorConstructor = new (validation: Validation) => Validator;
+type ValidatorConstructor = new (validation: Validation, shouldPreserveRequestBody: boolean) => Validator;
 
-const validators: ValidatorConstructor[] = [BodyValidator, HeadersValidator, SearchParamsValidator, ParamsValidator];
+const validators = [
+  ['body', BodyValidator],
+  ['headers', HeadersValidator],
+  ['searchParams', SearchParamsValidator],
+  ['params', ParamsValidator],
+] as const satisfies readonly [keyof Validation, ValidatorConstructor][];
 
-export type RequestValidatorResult = [success: boolean, errors?: ValidationError[]];
+export type RequestValidatorResult =
+  { success: true; values: Partial<Record<keyof Validation, unknown>> } | { errors: ValidationError[]; success: false };
 
 export const createRequestValidator =
-  (validation: Validation) =>
+  (validation: Validation, shouldPreserveRequestBody = false) =>
   async <TParams>(request: NextRequest, routeContext: RouteContext<TParams>): Promise<RequestValidatorResult> => {
     const errors: ValidationError[] = [];
+    const values: Partial<Record<keyof Validation, unknown>> = {};
 
-    for (const Validator of validators) {
-      const validator = new Validator(validation);
+    for (const [key, Validator] of validators) {
+      const validator: Validator = new Validator(validation, shouldPreserveRequestBody);
       const result = await validator.validate(request, routeContext);
 
       if (!result) {
         continue;
       }
 
-      const [success, error] = result;
-
-      if (success) {
-        continue;
-      }
-
-      if (error) {
-        errors.push(error);
+      if (result[0]) {
+        values[key] = result[1];
+      } else {
+        errors.push(result[1]);
       }
     }
 
-    return [errors.length === 0, errors];
+    return errors.length === 0 ? { success: true, values } : { errors, success: false };
   };

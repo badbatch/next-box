@@ -164,13 +164,18 @@ describe('route handler integration', () => {
     // Arrange
     const nextMiddleware = createMiddleware(async (_request, _routeContext, _context, next) => next());
     const middleware = jest.fn(nextMiddleware);
-    const parseBody = jest.fn((input: unknown) => z.object({ name: z.string() }).parse(input));
+
+    const parseBody = jest.fn((input: unknown) =>
+      z.object({ name: z.string().transform(name => name.length) }).parse(input),
+    );
+
     const parseHeaders = jest.fn((input: unknown) => z.object({ 'x-api-key': z.string() }).parse(input));
     const parseSearchParams = jest.fn((input: unknown) => z.object({ tag: z.array(z.string()) }).parse(input));
     const parseParams = jest.fn((input: unknown) => z.object({ id: z.string() }).parse(input));
 
     const handler = defineHandler({
-      handler: (_request, _routeContext, context) => Response.json({ context, ok: true }),
+      handler: (request, _routeContext, { validated, ...context }) =>
+        Response.json({ bodyUsed: request.bodyUsed, context, nameLength: validated.body.name.toFixed(0), validated }),
       middleware: [middleware],
       validation: {
         body: { parse: parseBody },
@@ -193,7 +198,20 @@ describe('route handler integration', () => {
 
     // Assert
     expect(response.status).toBe(200);
-    await expect(response.json()).resolves.toEqual({ context: {}, ok: true });
+
+    await expect(response.json()).resolves.toEqual({
+      bodyUsed: true,
+      context: {},
+      nameLength: '7',
+      validated: {
+        body: { name: 7 },
+        headers: { 'x-api-key': 'secret' },
+        params: { id: '42' },
+        searchParams: { tag: ['a', 'b'] },
+      },
+    });
+
+    expect(parseBody).toHaveBeenCalledTimes(1);
     expect(parseBody).toHaveBeenCalledWith({ name: 'example' });
     expect(parseHeaders).toHaveBeenCalledWith(expect.objectContaining({ 'x-api-key': 'secret' }));
     expect(parseSearchParams).toHaveBeenCalledWith({ tag: ['a', 'b'] });
@@ -288,5 +306,118 @@ describe('route handler integration', () => {
     await expect(response.json()).resolves.toMatchObject({
       errors: [{ issues: [{ message: 'Invalid value', path: ['name'] }] }],
     });
+  });
+
+  it('When middleware rejects a request before validation, then the body remains unread', async () => {
+    // Arrange
+    const rejectRequest = createMiddleware(
+      () => new Response(undefined, { status: 401 }),
+    );
+
+    const createHandler = createHandlerFactory({ middleware: [rejectRequest] });
+
+    const parse = jest.fn((input: unknown) => z.object({ name: z.string() }).parse(input));
+
+    const handler = createHandler({
+      handler: () => Response.json({ ok: true }),
+      validation: { body: { parse } },
+      validationOrder: 'afterMiddleware',
+    });
+
+    const request = createRequest('http://localhost/', { body: '{invalid-json', method: 'POST' });
+
+    // Act
+    const response = await handler(request, {}, {});
+
+    // Assert
+    expect(response.status).toBe(401);
+    expect(request.bodyUsed).toBe(false);
+    expect(parse).not.toHaveBeenCalled();
+  });
+
+  it('When factory validation runs after middleware, then the handler receives typed schema output', async () => {
+    // Arrange
+    const events: string[] = [];
+
+    const middleware = createMiddleware<Record<string, string>, object, { authorized: boolean }>(
+      (_request, _routeContext, _context, next) => {
+        events.push('auth');
+
+        return next({ context: { authorized: true } });
+      },
+    );
+
+    const createHandler = createHandlerFactory({ middleware: [middleware] });
+
+    const handler = createHandler({
+      handler: (_request, _routeContext, { authorized, validated }) => {
+        events.push('handler');
+
+        return Response.json({ authorized, id: validated.params.id.toFixed(0) });
+      },
+      validation: {
+        params: {
+          parse: async (input: unknown) => {
+            events.push('validate');
+
+            return z.object({ id: z.coerce.number() }).parseAsync(input);
+          },
+        },
+      },
+      validationOrder: 'afterMiddleware',
+    });
+
+    // Act
+    const response = await handler(
+      createRequest('http://localhost/items/42'),
+      { params: Promise.resolve({ id: '42' }) },
+      {},
+    );
+
+    // Assert
+    expect(events).toEqual(['auth', 'validate', 'handler']);
+    await expect(response.json()).resolves.toEqual({ authorized: true, id: '42' });
+  });
+
+  it('When validation preserves the request body, then context contains parsed data and the original remains readable', async () => {
+    // Arrange
+    const createHandler = createHandlerFactory({});
+
+    const route = createHandler({
+      handler: (request, _routeContext, { validated }) =>
+        Response.json({ bodyUsed: request.bodyUsed, name: validated.body.name }),
+      preserveRequestBody: true,
+      validation: { body: z.object({ name: z.string().trim() }) },
+    });
+
+    const request = createRequest('http://localhost/', { body: '{"name":"  example  "}', method: 'POST' });
+
+    // Act
+    const response = await route(request, {}, {});
+
+    // Assert
+    await expect(response.json()).resolves.toEqual({ bodyUsed: false, name: 'example' });
+    await expect(request.json()).resolves.toEqual({ name: '  example  ' });
+  });
+
+  it('When factory validation fails, then the custom response is returned and the handler is skipped', async () => {
+    // Arrange
+    const createHandler = createHandlerFactory({});
+    const handler = jest.fn(() => Response.json({ ok: true }));
+
+    const route = createHandler({
+      handler,
+      onValidationError: errors => Response.json({ errors }, { status: 422 }),
+      validation: { body: z.object({ name: z.string() }) },
+      validationOrder: 'afterMiddleware',
+    });
+
+    // Act
+    const response = await route(createRequest('http://localhost/', { body: '{}', method: 'POST' }), {}, {});
+
+    // Assert
+    expect(response.status).toBe(422);
+    expect(handler).not.toHaveBeenCalled();
+    await expect(response.json()).resolves.toMatchObject({ errors: [{ issues: [{ path: ['name'] }] }] });
   });
 });

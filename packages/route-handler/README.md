@@ -89,7 +89,7 @@ Factory context values are combined with the context supplied when Next.js invok
 
 ### Validate requests
 
-`defineHandler` accepts a `validation` object with schemas for the request body, headers, search parameters, and route parameters. Each schema must expose a `parse(input)` method, which can be synchronous or asynchronous. A failed parse returns a `400` JSON response by default; provide `onValidationError` to customize that response. Empty request data is passed to its schema as `undefined` for a missing body or params object, and as an empty object for headers or search parameters. Repeated search parameter keys are passed as arrays of strings.
+`defineHandler` and routes created with `createHandlerFactory` accept a `validation` object with schemas for the request body, headers, search parameters, and route parameters. Each schema must expose a `parse(input)` method, which can be synchronous or asynchronous. A failed parse returns a `400` JSON response by default; provide `onValidationError` to customize that response. Empty request data is passed to its schema as `undefined` for a missing body or params object, and as an empty object for headers or search parameters. Repeated search parameter keys are passed as arrays of strings.
 
 ```ts
 const handler = defineHandler({
@@ -101,11 +101,15 @@ const handler = defineHandler({
   },
   onValidationError: errors =>
     Response.json({ errors }, { status: 422 }),
-  handler: async (_request, _routeContext, _context) => {
-    return Response.json({ ok: true });
+  handler: (_request, _routeContext, { validated }) => {
+    return Response.json({ id: validated.params.id });
   },
 });
 ```
+
+The handler context exposes the parsed schema outputs in `validated`, including defaults and transforms. Use `validated.body` when a body schema is configured. Set `preserveRequestBody: true` if the original request body must remain readable. In that mode validation reads a clone and still passes the parsed output in context.
+
+Validation runs before middleware by default. Set `validationOrder: 'afterMiddleware'` to let authentication or other middleware reject the request before validation reads the body. Middleware can short-circuit by returning a response.
 
 Validation errors are collected across the configured request parts before the handler runs. `ValidationError` is exported for custom schema integrations. Other thrown errors are also converted into validation errors, preserving compatible `issues` arrays when available.
 

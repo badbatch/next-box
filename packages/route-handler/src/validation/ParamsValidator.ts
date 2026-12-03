@@ -13,15 +13,14 @@ export class ParamsValidator implements Validator {
   }
 
   public async validate(_request: NextRequest, routeContext: RouteContext): Promise<ValidateResult | undefined> {
-    const params = routeContext.params ? await routeContext.params : undefined;
-
     if (!this.schema) {
       return;
     }
 
     try {
-      await this.schema.parse(params);
-      return [true];
+      const params = await routeContext.params;
+
+      return [true, await this.schema.parse(params)];
     } catch (error: unknown) {
       return [false, createValidationError(error)];
     }

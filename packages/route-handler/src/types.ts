@@ -1,5 +1,6 @@
 import { type NextRequest } from 'next/server.js';
 import { type Promisable } from 'type-fest';
+import { type ValidationError } from '#errors/ValidationError.ts';
 
 // Need to keep as permissive as possible.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -44,13 +45,40 @@ export type Handler<TContext extends object, TParams> = (
   context: TContext,
 ) => Promisable<Response>;
 
+export type ValidationContext<TValidation extends Validation> = Validation extends TValidation
+  ? { validated?: ValidatedRequest<TValidation> }
+  : { validated: ValidatedRequest<TValidation> };
+
+export type ValidatedHandler<TContext extends object, TParams, TValidation extends Validation> = Handler<
+  TContext & ValidationContext<TValidation>,
+  TParams
+>;
+
+export type HandlerValidationOptions<TValidation extends Validation> = {
+  onValidationError?: (errors?: ValidationError[]) => Promisable<Response>;
+  preserveRequestBody?: boolean;
+  validation?: TValidation;
+  validationOrder?: 'beforeMiddleware' | 'afterMiddleware';
+};
+
+export type FactoryRouteOptions<
+  TContext extends object,
+  TMiddleware extends readonly AnyMiddleware[],
+  TParams,
+  TRouteMiddleware extends readonly AnyMiddleware[],
+  TValidation extends Validation,
+> = HandlerValidationOptions<TValidation> & {
+  handler: ValidatedHandler<AccumulateContext<TContext, [...TMiddleware, ...TRouteMiddleware]>, TParams, TValidation>;
+  middleware?: TRouteMiddleware & MiddlewareChainConstraint<AccumulateContext<TContext, TMiddleware>, TRouteMiddleware>;
+};
+
 export type HandlerFactory<TContext extends object, TMiddleware extends readonly AnyMiddleware[]> = <
   TParams = Record<string, string>,
   const TRouteMiddleware extends readonly AnyMiddleware[] = [],
->(options: {
-  handler: Handler<AccumulateContext<TContext, [...TMiddleware, ...TRouteMiddleware]>, TParams>;
-  middleware?: TRouteMiddleware & MiddlewareChainConstraint<AccumulateContext<TContext, TMiddleware>, TRouteMiddleware>;
-}) => DefinedHandler<TContext, TParams>;
+  const TValidation extends Validation = Validation,
+>(
+  options: FactoryRouteOptions<TContext, TMiddleware, TParams, TRouteMiddleware, TValidation>,
+) => DefinedHandler<TContext, TParams>;
 
 export type Middleware<TParams, TRequiresContext extends object, TAddedContext extends object> = (
   request: NextRequest,
@@ -75,4 +103,10 @@ export interface Schema {
 
 export type ValidationType = 'body' | 'searchParams' | 'headers' | 'params';
 
-export type Validation = Record<ValidationType, Schema | undefined>;
+export type Validation = Partial<Record<ValidationType, Schema | undefined>>;
+
+type ValidationOutput<T> = T extends Schema ? Awaited<ReturnType<T['parse']>> : undefined;
+
+export type ValidatedRequest<TValidation extends Validation> = {
+  [Key in keyof TValidation]: ValidationOutput<TValidation[Key]>;
+};

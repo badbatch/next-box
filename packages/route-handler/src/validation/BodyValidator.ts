@@ -4,9 +4,12 @@ import { type RouteContext, type Schema, type Validation } from '#types.ts';
 import { type ValidateResult, type Validator } from '#validation/Validator.ts';
 
 export class BodyValidator implements Validator {
+  private readonly shouldPreserveRequestBody: boolean;
   private readonly schema?: Schema;
 
-  public constructor(validation: Validation) {
+  public constructor(validation: Validation, shouldPreserveRequestBody = false) {
+    this.shouldPreserveRequestBody = shouldPreserveRequestBody;
+
     if (validation.body) {
       this.schema = validation.body;
     }
@@ -18,9 +21,9 @@ export class BodyValidator implements Validator {
     }
 
     try {
-      const content: unknown = request.body === null ? undefined : await request.json();
-      await this.schema.parse(content);
-      return [true];
+      const bodyRequest = this.shouldPreserveRequestBody && request.body !== null ? request.clone() : request;
+      const content: unknown = bodyRequest.body === null ? undefined : await bodyRequest.json();
+      return [true, await this.schema.parse(content)];
     } catch (error: unknown) {
       return [false, createValidationError(error)];
     }

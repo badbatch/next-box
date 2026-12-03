@@ -1,17 +1,17 @@
 import { StatusCodes } from 'http-status-codes';
 import { type NextRequest, NextResponse } from 'next/server.js';
-import { isFunction } from 'remeda';
-import { type Promisable } from 'type-fest';
 import { type ValidationError } from '#errors/ValidationError.ts';
 import {
   type AccumulateContext,
-  type Handler,
+  type HandlerValidationOptions,
   type Middleware,
   type MiddlewareChainConstraint,
   type RouteContext,
+  type ValidatedHandler,
   type Validation,
+  type ValidationContext,
 } from '#types.ts';
-import { createRequestValidator } from '#validation/createRequestValidator.ts';
+import { type RequestValidatorResult, createRequestValidator } from '#validation/createRequestValidator.ts';
 
 export type DefineHandlerOptions<
   TContext extends object,
@@ -19,12 +19,11 @@ export type DefineHandlerOptions<
   // Want to constrain the middleware’s general function shape, not its specific context types.
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   TMiddleware extends readonly Middleware<TParams, any, any>[],
-> = {
+  TValidation extends Validation = Validation,
+> = HandlerValidationOptions<TValidation> & {
   context?: TContext;
-  handler: Handler<AccumulateContext<TContext, TMiddleware>, TParams>;
+  handler: ValidatedHandler<AccumulateContext<TContext, TMiddleware>, TParams, TValidation>;
   middleware?: TMiddleware & MiddlewareChainConstraint<TContext, TMiddleware>;
-  onValidationError?: (errors?: ValidationError[]) => Promisable<Response>;
-  validation?: Validation;
 };
 
 export const defineHandler = <
@@ -33,6 +32,7 @@ export const defineHandler = <
   // Want to constrain the middleware’s general function shape, not its specific context types.
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const TMiddleware extends readonly Middleware<TParams, any, any>[] = [],
+  const TValidation extends Validation = Validation,
 >({
   context,
   handler,
@@ -40,29 +40,49 @@ export const defineHandler = <
   // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
   middleware = [] as unknown as TMiddleware & MiddlewareChainConstraint<TContext, TMiddleware>,
   onValidationError,
+  preserveRequestBody,
   validation,
-}: DefineHandlerOptions<TContext, TParams, TMiddleware>) => {
+  validationOrder = 'beforeMiddleware',
+}: DefineHandlerOptions<TContext, TParams, TMiddleware, TValidation>) => {
+  const validateRequest = validation && createRequestValidator(validation, preserveRequestBody);
+
+  const validationErrorResponse = async (errors: ValidationError[]): Promise<Response> =>
+    onValidationError ? onValidationError(errors) : NextResponse.json(errors, { status: StatusCodes.BAD_REQUEST });
+
   return async (
     request: NextRequest,
     routeContext: RouteContext<TParams>,
     handlerContext: TContext,
   ): Promise<Response> => {
-    if (validation) {
-      const requestValidator = createRequestValidator(validation);
-      const [success, errors] = await requestValidator(request, routeContext);
+    let validationResult: Promise<RequestValidatorResult> | undefined;
 
-      if (!success) {
-        return isFunction(onValidationError)
-          ? onValidationError(errors)
-          : NextResponse.json(errors, { status: StatusCodes.BAD_REQUEST });
+    if (validateRequest && validationOrder === 'beforeMiddleware') {
+      validationResult = validateRequest(request, routeContext);
+      const result = await validationResult;
+
+      if (!result.success) {
+        return validationErrorResponse(result.errors);
       }
     }
 
     const dispatch = async (index: number, accumContext: object): Promise<Response> => {
       if (index >= middleware.length) {
-        // Required for typing accumulated context for consumer.
-        // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
-        return handler(request, routeContext, accumContext as AccumulateContext<TContext, TMiddleware>);
+        validationResult ??= validateRequest?.(request, routeContext);
+        const result = await validationResult;
+
+        if (result && !result.success) {
+          return validationErrorResponse(result.errors);
+        }
+
+        const validatedContext = result ? { ...accumContext, validated: result.values } : accumContext;
+
+        return handler(
+          request,
+          routeContext,
+          // Middleware and schemas supply the accumulated context and validated fields.
+          // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
+          validatedContext as AccumulateContext<TContext, TMiddleware> & ValidationContext<TValidation>,
+        );
       }
 
       const current = middleware[index];

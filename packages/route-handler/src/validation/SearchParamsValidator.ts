@@ -30,8 +30,7 @@ export class SearchParamsValidator implements Validator {
         {},
       );
 
-      await this.schema.parse(searchParams);
-      return [true];
+      return [true, await this.schema.parse(searchParams)];
     } catch (error: unknown) {
       return [false, createValidationError(error)];
     }

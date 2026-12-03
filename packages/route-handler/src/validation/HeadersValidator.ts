@@ -19,8 +19,7 @@ export class HeadersValidator implements Validator {
 
     try {
       const headers = Object.fromEntries(request.headers.entries());
-      await this.schema.parse(headers);
-      return [true];
+      return [true, await this.schema.parse(headers)];
     } catch (error: unknown) {
       return [false, createValidationError(error)];
     }
