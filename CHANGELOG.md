@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.39 (2026-12-03)
+
+### Bug Fixes
+
+* **logging:**  package dep version mismatch ([bb3f109b](https://github.com/badbatch/next-box/commit/bb3f109b991bcea19e68e9981521d5d8a0c08071))
+
 ## 0.2.38 (2026-12-03)
 
 ### New Features
