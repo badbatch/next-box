@@ -310,9 +310,7 @@ describe('route handler integration', () => {
 
   it('When middleware rejects a request before validation, then the body remains unread', async () => {
     // Arrange
-    const rejectRequest = createMiddleware(
-      () => new Response(undefined, { status: 401 }),
-    );
+    const rejectRequest = createMiddleware(() => new Response(undefined, { status: 401 }));
 
     const createHandler = createHandlerFactory({ middleware: [rejectRequest] });
 
