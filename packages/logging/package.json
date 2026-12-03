@@ -68,7 +68,7 @@
     "zod": "^4.6.7"
   },
   "peerDependencies": {
-    "@next-box/route-handler": "^0.0.3"
+    "@next-box/route-handler": "workspace:*"
   },
   "devDependencies": {
     "@jest/globals": "^30.5.2",
