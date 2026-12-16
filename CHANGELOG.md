@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.40 (2026-12-16)
+
+### New Features
+
+* **route-handler:**  update how errors are surfaced in callback ([e4391f53](https://github.com/badbatch/next-box/commit/e4391f53e59ff13bbd0cc3e687af8c071d28f15b))
+
 ## 0.2.39 (2026-12-03)
 
 ### Bug Fixes
