@@ -270,12 +270,43 @@ describe('route handler integration', () => {
 
     // Assert
     expect(response.status).toBe(400);
-    await expect(response.json()).resolves.toHaveLength(4);
+
+    await expect(response.json()).resolves.toMatchObject([
+      { source: 'body' },
+      { source: 'headers' },
+      { source: 'searchParams' },
+      { source: 'params' },
+    ]);
+
     expect(parseBody).toHaveBeenCalledWith(undefined);
     expect(parseHeaders).toHaveBeenCalledWith({});
     expect(parseSearchParams).toHaveBeenCalledWith({});
     expect(parseParams).toHaveBeenCalledWith(undefined);
     expect(middleware).not.toHaveBeenCalled();
+  });
+
+  it('When two request parts throw the same error, then the callback receives distinct sources', async () => {
+    // Arrange
+    const error = new ValidationError([{ message: 'Invalid ID', path: ['id'] }]);
+
+    const schema: Schema = {
+      parse: () => {
+        throw error;
+      },
+    };
+
+    const handler = defineHandler({
+      handler: () => Response.json({ ok: true }),
+      onValidationError: errors => Response.json(errors.map(({ source }) => source)),
+      validation: { ...emptyValidation, params: schema, searchParams: schema },
+    });
+
+    // Act
+    const response = await handler(createRequest('http://localhost/'), {}, {});
+
+    // Assert
+    await expect(response.json()).resolves.toEqual(expect.arrayContaining(['params', 'searchParams']));
+    expect(error).not.toHaveProperty('source');
   });
 
   it('When a schema throws a compatible validation error, then the custom error response is returned', async () => {
@@ -304,7 +335,7 @@ describe('route handler integration', () => {
     expect(response.status).toBe(422);
 
     await expect(response.json()).resolves.toMatchObject({
-      errors: [{ issues: [{ message: 'Invalid value', path: ['name'] }] }],
+      errors: [{ issues: [{ message: 'Invalid value', path: ['name'] }], source: 'body' }],
     });
   });
 

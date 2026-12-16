@@ -1,6 +1,6 @@
 import { type NextRequest } from 'next/server.js';
-import { type ValidationError } from '#errors/ValidationError.ts';
-import { type RouteContext, type Validation } from '#types.ts';
+import { ValidationError } from '#errors/ValidationError.ts';
+import { type RequestValidationError, type RouteContext, type Validation } from '#types.ts';
 import { BodyValidator } from '#validation/BodyValidator.ts';
 import { HeadersValidator } from '#validation/HeadersValidator.ts';
 import { ParamsValidator } from '#validation/ParamsValidator.ts';
@@ -17,12 +17,13 @@ const validators = [
 ] as const satisfies readonly [keyof Validation, ValidatorConstructor][];
 
 export type RequestValidatorResult =
-  { success: true; values: Partial<Record<keyof Validation, unknown>> } | { errors: ValidationError[]; success: false };
+  | { success: true; values: Partial<Record<keyof Validation, unknown>> }
+  | { errors: RequestValidationError[]; success: false };
 
 export const createRequestValidator =
   (validation: Validation, shouldPreserveRequestBody = false) =>
   async <TParams>(request: NextRequest, routeContext: RouteContext<TParams>): Promise<RequestValidatorResult> => {
-    const errors: ValidationError[] = [];
+    const errors: RequestValidationError[] = [];
     const values: Partial<Record<keyof Validation, unknown>> = {};
 
     for (const [key, Validator] of validators) {
@@ -36,7 +37,9 @@ export const createRequestValidator =
       if (result[0]) {
         values[key] = result[1];
       } else {
-        errors.push(result[1]);
+        // A schema may reuse the same error across multiple request parts.
+        const { issues, message } = result[1];
+        errors.push(Object.assign(new ValidationError(issues, message), { source: key }));
       }
     }
 

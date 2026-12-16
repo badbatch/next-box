@@ -1,11 +1,11 @@
 import { StatusCodes } from 'http-status-codes';
 import { type NextRequest, NextResponse } from 'next/server.js';
-import { type ValidationError } from '#errors/ValidationError.ts';
 import {
   type AccumulateContext,
   type HandlerValidationOptions,
   type Middleware,
   type MiddlewareChainConstraint,
+  type RequestValidationError,
   type RouteContext,
   type ValidatedHandler,
   type Validation,
@@ -46,7 +46,7 @@ export const defineHandler = <
 }: DefineHandlerOptions<TContext, TParams, TMiddleware, TValidation>) => {
   const validateRequest = validation && createRequestValidator(validation, preserveRequestBody);
 
-  const validationErrorResponse = async (errors: ValidationError[]): Promise<Response> =>
+  const validationErrorResponse = async (errors: RequestValidationError[]): Promise<Response> =>
     onValidationError ? onValidationError(errors) : NextResponse.json(errors, { status: StatusCodes.BAD_REQUEST });
 
   return async (

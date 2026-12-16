@@ -55,7 +55,7 @@ export type ValidatedHandler<TContext extends object, TParams, TValidation exten
 >;
 
 export type HandlerValidationOptions<TValidation extends Validation> = {
-  onValidationError?: (errors?: ValidationError[]) => Promisable<Response>;
+  onValidationError?: (errors: RequestValidationError[]) => Promisable<Response>;
   preserveRequestBody?: boolean;
   validation?: TValidation;
   validationOrder?: 'beforeMiddleware' | 'afterMiddleware';
@@ -102,6 +102,8 @@ export interface Schema {
 }
 
 export type ValidationType = 'body' | 'searchParams' | 'headers' | 'params';
+
+export type RequestValidationError = ValidationError & { readonly source: ValidationType };
 
 export type Validation = Partial<Record<ValidationType, Schema | undefined>>;
 

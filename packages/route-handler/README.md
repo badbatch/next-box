@@ -111,7 +111,7 @@ The handler context exposes the parsed schema outputs in `validated`, including 
 
 Validation runs before middleware by default. Set `validationOrder: 'afterMiddleware'` to let authentication or other middleware reject the request before validation reads the body. Middleware can short-circuit by returning a response.
 
-Validation errors are collected across the configured request parts before the handler runs. `ValidationError` is exported for custom schema integrations. Other thrown errors are also converted into validation errors, preserving compatible `issues` arrays when available.
+Validation errors are collected across the configured request parts before the handler runs. The `onValidationError` callback receives a required `RequestValidationError[]`. Each error has a `source` of `body`, `headers`, `searchParams`, or `params`. Use `errors.some(error => error.source === 'params')` to check for invalid route parameters even when other parts also fail. `ValidationError` is exported for custom schema integrations. Other thrown errors are also converted into validation errors, preserving compatible `issues` arrays when available.
 
 ### Define a server operation
 
